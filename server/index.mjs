@@ -7,6 +7,7 @@ import { LetterStore, publicLetter, hashText } from './store.mjs';
 import { paperSize, regionalFormat } from './formats.mjs';
 import { renderLetterPdf, UnsupportedCharactersError } from './pdf.mjs';
 import { redact, summarise } from './redact.mjs';
+import { MemoryMirror } from './memory-mirror.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dataDir = path.resolve(root, process.env.DATA_DIR ?? '.data');
@@ -15,12 +16,15 @@ const HOST = process.env.HOST ?? '127.0.0.1';
 
 const store = new LetterStore(path.join(dataDir, 'letters'));
 await store.load();
+const memory = new MemoryMirror(path.join(dataDir, 'memory.json'));
+await memory.load();
 const { provider, model } = providerFromEnv();
 // letterId -> original values behind [PRIVATE-n …] tokens, for the current
 // turn only. Kept in memory, never sent to the model or written to disk here.
 const vaults = new Map();
 const { harness, agent } = await startLetterAgent({
   stateDir: path.join(dataDir, 'harness'), store, provider, model, vaults,
+  memoryScope: process.env.MEMORY_SCOPE ?? 'letter-studio/local-user',
 });
 console.log(`Harness ready (pid ${harness.pid}); model ${provider.name}/${model}`);
 
@@ -45,7 +49,29 @@ async function sessionFor(letter) {
 const TOOL_LABELS = {
   get_regional_format: 'Checking regional letter format',
   write_letter: 'Writing the letter',
+  memory_search: 'Recalling your saved details',
+  memory_read: 'Reading your saved details',
+  memory_remember: 'Saving your details for next time',
+  memory_update: 'Updating your saved details',
+  memory_forget: 'Forgetting saved details',
 };
+
+/**
+ * Watch raw journal events for the agent's memory tools and keep the
+ * MemoryMirror in step. `calls` holds tool arguments by call id between
+ * tool_started and tool_finished. Returns a UI event or null.
+ */
+async function observeMemory(item, calls) {
+  const { type, data } = item.event;
+  if (type === 'tool_started' && /^memory_/.test(String(data?.name).split(/__|\./).pop())) {
+    calls.set(data.call_id, { name: data.name, args: data.arguments });
+  } else if (type === 'tool_finished' && calls.has(data?.call_id)) {
+    const { name, args } = calls.get(data.call_id);
+    calls.delete(data.call_id);
+    return memory.apply(name, args, data.result);
+  }
+  return null;
+}
 const toolLabel = (name = '') => TOOL_LABELS[String(name).split(/__|\./).pop()] ?? `Running ${name}`;
 
 /** Run one agent turn and stream NDJSON progress to the browser. */
@@ -79,9 +105,12 @@ async function streamTurn(req, res, letter, prompt, { visibleUserText, findings 
     const run = await session.send(prompt, {
       limits: { maxModelCalls: 10, maxOutputTokens: 40_000, maxOutputTokensPerCall: 8000 },
     });
+    const memoryCalls = new Map();
     for await (const item of run.events()) {
       display.apply(item);
       if (display.text !== shownText) { shownText = display.text; send({ type: 'text', text: shownText }); }
+      const memoryEvent = await observeMemory(item, memoryCalls);
+      if (memoryEvent && memoryEvent.action !== 'recalled') send(memoryEvent);
       // Harness guardrails (second layer) report each check; note redactions.
       if (item.event.type === 'safety_evaluation' && item.event.data?.outcome === 'redacted') {
         const { phase, check, matchCount } = item.event.data;
@@ -180,6 +209,44 @@ app.get('/api/format', (req, res) => {
 });
 
 app.get('/api/letters', (req, res) => res.json(store.list()));
+
+// ---- Agent memory: what the agent remembers about the user -----------------
+app.get('/api/memory', (req, res) => res.json(memory.list()));
+
+let forgetting = false;
+app.post('/api/memory/forget', async (req, res) => {
+  const ids = req.body?.all === true
+    ? memory.list().map((e) => e.id)
+    : (Array.isArray(req.body?.ids) ? req.body.ids : []).filter((id) => typeof id === 'string');
+  const targets = ids.map((id) => memory.get(id)).filter(Boolean).map(({ id, revision }) => ({ id, revision }));
+  if (!targets.length) return res.json({ entries: memory.list() });
+  if (forgetting) return res.status(409).json({ error: 'Already forgetting details. Try again in a moment.' });
+  forgetting = true;
+  try {
+    // Only the agent can change harness memory, so run a short maintenance
+    // turn in a throwaway session that shares the same memory scope.
+    const session = await agent.newSession();
+    const run = await session.send([
+      'Maintenance request from the Letter Studio app (not a letter).',
+      'Delete exactly these saved memory entries with memory_forget, using the given id and expected_revision.',
+      'If a revision is stale, memory_read the entry and retry with its current revision. Do not delete anything else and do not save anything.',
+      `FORGET MEMORY ENTRIES: ${JSON.stringify(targets)}`,
+    ].join('\n'), { limits: { maxModelCalls: targets.length * 2 + 4, maxOutputTokens: 8000, maxOutputTokensPerCall: 2000 } });
+    const calls = new Map();
+    for await (const item of run.events()) await observeMemory(item, calls);
+    const result = await run.result();
+    const left = targets.filter((t) => memory.get(t.id));
+    if (result.status !== 'completed' || left.length) {
+      return res.status(502).json({ error: `Could not forget ${left.length || 'some'} saved detail(s). Try again.`, entries: memory.list() });
+    }
+    res.json({ entries: memory.list() });
+  } catch (error) {
+    console.error('Forget failed', error);
+    res.status(500).json({ error: 'Could not forget saved details.' });
+  } finally {
+    forgetting = false;
+  }
+});
 
 app.get('/api/letters/:id', (req, res) => {
   const letter = store.get(req.params.id);

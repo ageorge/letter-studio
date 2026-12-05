@@ -65,6 +65,15 @@ button.ghost:hover { background: #f7f5f1; }
 button:disabled { opacity: .55; cursor: not-allowed; }
 button.link { background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; font-size: 13px; }
 
+.memory { padding: 16px 20px; margin-bottom: 16px; display: grid; gap: 8px; }
+.memory-head { display: flex; align-items: center; justify-content: space-between; }
+.memory h2 { font-size: 15px; margin: 0; }
+.memory ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.memory li { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; background: #faf8f5; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 13.5px; }
+.memory li b { display: block; font-weight: 600; margin-bottom: 2px; }
+.memory li span { color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.memory li button { flex: none; }
+.memory-note { align-self: stretch; list-style: none; font-size: 12.5px; color: #4a3b10; background: #fbf4dc; border-radius: 8px; padding: 7px 10px; }
 .recent { margin-top: 32px; }
 .recent h2 { font-size: 15px; color: var(--muted); font-weight: 600; }
 .recent ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }

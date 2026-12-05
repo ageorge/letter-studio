@@ -76,31 +76,67 @@ function plan(body) {
   const messages = body.messages ?? [];
   const lastUser = [...messages].reverse().findIndex((m) => m.role === 'user');
   const sinceUser = lastUser < 0 ? messages : messages.slice(messages.length - lastUser);
-  const toolResults = sinceUser.filter((m) => m.role === 'tool').length;
+  const toolResults = sinceUser.filter((m) => m.role === 'tool');
   const userText = JSON.stringify(messages.filter((m) => m.role === 'user').map((m) => m.content));
+  const lastText = String(messages.filter((m) => m.role === 'user').at(-1)?.content ?? '');
   const tools = (body.tools ?? []).map((t) => t.function?.name ?? '');
   const find = (suffix) => tools.find((n) => n.endsWith(suffix)) ?? suffix;
+  const hasMemory = tools.some((n) => n.endsWith('memory_search'));
   const isIndia = /india/i.test(userText);
-  if (toolResults === 0) {
+
+  // App maintenance turn: forget the listed memory entries one by one.
+  const forget = /FORGET MEMORY ENTRIES: (\[.*\])/.exec(lastText);
+  if (forget) {
+    const list = JSON.parse(forget[1]);
+    const next = list[toolResults.length];
+    if (next) return { tool: find('memory_forget'), args: { id: next.id, expected_revision: next.revision } };
+    return { text: 'Done. I have forgotten those details.' };
+  }
+
+  // Memory: what the user typed this time, and what an earlier search returned.
+  const typedName = /From \(sender\): (.+)/.exec(lastText)?.[1];
+  const senderName = typedName && !/not provided/.test(typedName) ? typedName.trim() : null;
+  const typedDetails = /Sender details[^:]*: (.+)/.exec(lastText)?.[1]?.trim() ?? null;
+  const searchResult = toolResults.map((m) => String(m.content)).find((c) => /Name: /.test(c)) ?? '';
+  const rememberedName = /Name: ([^;"\\]+)/.exec(searchResult)?.[1]?.trim() ?? null;
+  const name = senderName ?? rememberedName;
+
+  const isNewLetter = /^Please write a/.test(lastText);
+  const steps = [];
+  if (isNewLetter && hasMemory) steps.push('search');
+  steps.push('format', 'write');
+  if (isNewLetter && hasMemory && senderName && senderName !== rememberedName) steps.push('remember');
+  const step = steps[toolResults.length];
+
+  if (step === 'search') return { tool: find('memory_search'), args: { query: '' } };
+  if (step === 'format') {
     return { tool: find('get_regional_format'), args: { country: isIndia ? 'India' : 'United States', letter_type: 'leave request' } };
   }
-  if (toolResults === 1) {
+  if (step === 'write') {
     let content = isIndia ? LETTERS.india : LETTERS.default;
     // Follow-up turns: keep the user's current letter (as a real model would),
     // including any [PRIVATE-n …] tokens, and apply the request on top.
-    const lastText = String(messages.filter((m) => m.role === 'user').at(-1)?.content ?? '');
     const current = /<<<LETTER\n([\s\S]*?)\nLETTER>>>/.exec(lastText)?.[1];
     if (current && current !== '(empty)') {
       content = current;
       const request = /My request: (.*)$/m.exec(lastText)?.[1] ?? '';
       if (/\[SSN\]/.test(request)) content = content.replace('[SIGNATURE]', 'SSN: [SSN]\n\n[SIGNATURE]');
+    } else if (name) {
+      content = content.replaceAll('[Your name]', name);
     }
     // Privacy test: simulate a model that writes sensitive numbers itself.
     if (/leak test/i.test(userText)) content += '\n\nSSN 219-09-9999. Bank account number 123456789012.';
     if (/shorter/i.test(userText.slice(-400))) content = content.replace(/\n\nMy colleague[^\n]+/, '').replace(/\n\nPriya has[^\n]+/, '');
     return { tool: find('write_letter'), args: { content, change_summary: 'Drafted the letter' } };
   }
-  return { text: `I've drafted the letter using ${isIndia ? 'Indian' : 'US'} formal letter conventions. Fill in the [placeholders] before sending.` };
+  if (step === 'remember') {
+    return {
+      tool: find('memory_remember'),
+      args: { summary: 'Sender profile: name and role', content: `Name: ${senderName}${typedDetails ? `; Details: ${typedDetails}` : ''}` },
+    };
+  }
+  const used = !senderName && rememberedName ? ` I used your saved details (${rememberedName}).` : '';
+  return { text: `I've drafted the letter using ${isIndia ? 'Indian' : 'US'} formal letter conventions.${used} Fill in the [placeholders] before sending.` };
 }
 
 createServer(async (req, res) => {

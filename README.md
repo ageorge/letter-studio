@@ -10,7 +10,7 @@ cp .env.example .env   # add ANTHROPIC_API_KEY (or set LLM_PROVIDER=openai + OPE
 npm start              # http://127.0.0.1:4310
 ```
 
-The default model is `claude-opus-5-5`. Set `LLM_MODEL` to use another one.
+The default model is `claude-opus-5-5`. Set `LLM_MODEL` to use another one. For Gemini, set `LLM_PROVIDER=gemini` and `GEMINI_API_KEY` (default model `gemini-2.5-flash`). It connects through Google's OpenAI-compatible endpoint.
 
 To try it offline, run the deterministic mock model. It tests the transport, tools and UI, not the writing quality:
 
@@ -24,7 +24,8 @@ npm run start:mock        # terminal 2
 | Piece | File |
 | --- | --- |
 | Express server, NDJSON streaming of agent turns, signing and PDF routes | `server/index.mjs` |
-| Harness start-up, agent `letter-writer-v2`, its two app tools | `server/agent.mjs` |
+| Harness start-up, agent `letter-writer-v3` (app tools + agent memory) | `server/agent.mjs` |
+| App-side copy of the agent's memory, for the Saved details panel | `server/memory-mirror.mjs` |
 | Sensitive-data redaction (app layer) and harness guardrails | `server/redact.mjs`, `server/guardrails.mjs` |
 | Regional conventions (paper, date format, layout, salutation/closing, tone) | `server/formats.mjs` |
 | File-backed letter store (draft, chat, signature, session reference) | `server/store.mjs` |
@@ -38,6 +39,15 @@ npm run start:mock        # terminal 2
 5. **Download PDF** puts the signature on the letter's `[SIGNATURE]` line and adds a signature-record page. Scripts the built-in PDF font can't draw (e.g. Japanese, Hindi) fall back to the browser's print → Save as PDF.
 
 Conversations are durable harness sessions (`.data/harness`). After a restart the server resumes them from the stored session reference.
+
+## Memory: the agent remembers you between letters
+
+The agent uses OpenWorker agent memory (`memory: true`) with one `memoryScope` shared by every letter. Each letter is its own session, so this shared scope is what carries details from one letter to the next.
+
+- At the start of each new letter the agent calls `memory_search` and fills in your saved name, role, organisation, employee ID, address and regular recipients. You can leave those form fields blank.
+- After drafting, it saves stable details you gave (a "Sender profile" entry and one entry per regular recipient) and updates entries instead of duplicating them. One-off details, placeholders and bank or ID numbers are never saved, and the harness guardrails also check `memory_remember` / `memory_update` arguments.
+- The start page shows a **Saved details** panel with **Forget** and **Forget all**. The SDK has no direct memory API, so the server keeps a display copy (`.data/memory.json`) built from the agent's memory tool events. Forgetting runs a short agent turn that calls `memory_forget`, so the harness remains the source of truth.
+- Memory is stored in the harness state (`.data/harness`) and survives restarts. The scope defaults to `letter-studio/local-user`; set `MEMORY_SCOPE` to change it. A multi-user deployment must derive the scope from the signed-in user.
 
 ## Privacy: sensitive data never reaches the model
 
@@ -57,4 +67,4 @@ Pattern matching can miss unusual formats, such as an account number with no lab
 - Single-user local app: it has no login and binds to 127.0.0.1. A shared deployment needs authentication and per-user letter ownership.
 - The e-signature is a simple electronic signature with an audit record. It is not a certified or qualified e-signature service (such as DocuSign or eIDAS QES).
 - Regional guides are built in for about 20 countries. For other countries the agent applies that country's conventions from its own knowledge.
-- The agent definition is immutable. The provider and model are already part of the agent's name, so switching `LLM_MODEL` just creates a new agent. If you change its instructions or tools, bump `AGENT_VERSION` (`letter-writer-v2`) in `server/agent.mjs`.
+- The agent definition is immutable. The provider and model are already part of the agent's name, so switching `LLM_MODEL` just creates a new agent. If you change its instructions, tools or memory scope, bump `AGENT_VERSION` (`letter-writer-v3`) in `server/agent.mjs`.

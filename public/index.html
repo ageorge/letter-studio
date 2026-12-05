@@ -22,6 +22,15 @@
       <p>Describe your situation. The agent drafts it in the format expected where it will be read, so a leave request for India and a PTO request for the United States each look the way they should. Then edit, ask for changes, sign and download.</p>
     </section>
 
+    <section id="memoryCard" class="card memory" hidden>
+      <div class="memory-head">
+        <h2>💾 Saved details</h2>
+        <button type="button" class="link" id="forgetAll">Forget all</button>
+      </div>
+      <p class="small">The agent remembers these from your earlier letters and fills them in for you, so you can leave your name, role and recipient blank.</p>
+      <ul id="memoryList"></ul>
+    </section>
+
     <form id="briefForm" class="card brief" novalidate>
       <div class="grid2">
         <label class="field">

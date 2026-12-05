@@ -84,6 +84,7 @@ async function route() {
 async function showStart() {
   $('studioView').hidden = true;
   $('startView').hidden = false;
+  loadMemory();
   try {
     const list = await (await api('/api/letters')).json();
     $('recent').hidden = list.length === 0;
@@ -104,6 +105,51 @@ async function showStart() {
 }
 
 window.addEventListener('popstate', route);
+
+// ---------------------------------------------------------------- saved details (agent memory)
+function renderMemory(entries) {
+  $('memoryCard').hidden = entries.length === 0;
+  $('senderName').placeholder = entries.length ? 'Leave blank to use your saved name' : 'Full name';
+  $('recipient').placeholder = entries.length ? 'Leave blank to use a saved recipient' : 'e.g. Ms. Sarah Lee, HR Manager, Acme Corp';
+  $('memoryList').replaceChildren(...entries.map((e) => {
+    const li = document.createElement('li');
+    const text = document.createElement('div');
+    const title = document.createElement('b');
+    title.textContent = e.summary || 'Saved detail';
+    const body = document.createElement('span');
+    body.textContent = e.content;
+    text.append(title, body);
+    const forget = document.createElement('button');
+    forget.type = 'button';
+    forget.className = 'link';
+    forget.textContent = 'Forget';
+    forget.addEventListener('click', () => forgetMemory({ ids: [e.id] }, forget));
+    li.append(text, forget);
+    return li;
+  }));
+}
+
+async function loadMemory() {
+  try { renderMemory(await (await api('/api/memory')).json()); } catch { /* optional */ }
+}
+
+async function forgetMemory(body, button) {
+  if (body.all && !confirm('Forget all saved details? The agent will ask for them again in your next letter.')) return;
+  const buttons = [...document.querySelectorAll('#memoryCard button')];
+  buttons.forEach((b) => { b.disabled = true; });
+  if (button) button.textContent = 'Forgetting…';
+  try {
+    const { entries } = await (await api('/api/memory/forget', { method: 'POST', body })).json();
+    renderMemory(entries);
+    toast('Forgotten. The agent will no longer use those details.');
+  } catch (error) {
+    toast(error.message);
+    loadMemory();
+  } finally {
+    buttons.forEach((b) => { b.disabled = false; });
+  }
+}
+$('forgetAll').addEventListener('click', () => forgetMemory({ all: true }));
 
 // ---------------------------------------------------------------- intake form
 $('countries').replaceChildren(...COUNTRIES.map((c) => Object.assign(document.createElement('option'), { value: c })));
@@ -280,6 +326,19 @@ function handleStreamEvent(ev) {
     case 'notice':
       toast(ev.text);
       break;
+    case 'memory': {
+      if (ev.action === 'recalled') break;
+      const note = document.createElement('li');
+      note.className = 'memory-note';
+      const what = ev.summary ? `: ${ev.summary}` : '';
+      note.textContent = ev.action === 'forgotten' ? `🗑 Forgotten${what}`
+        : ev.action === 'updated' ? `💾 Updated your saved details${what}`
+        : `💾 Saved for future letters${what}`;
+      const target = state.assistantEl?.li;
+      if (target) target.after(note); else $('messages').append(note);
+      scrollChat();
+      break;
+    }
     case 'done':
       if (a) {
         a.text.textContent = ev.text || 'Done.';

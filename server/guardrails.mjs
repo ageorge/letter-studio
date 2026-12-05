@@ -5,7 +5,8 @@ import { guard } from '@openworkerai/harness-sdk';
 // slips through (a new code path, a value the model invents) at three points:
 //   userInput   – text sent to the model as the user's message
 //   modelOutput – the assistant's chat reply
-//   toolCalls   – arguments of letters.write_letter, i.e. the letter itself
+//   toolCalls   – arguments of letters.write_letter (the letter itself) and of
+//                 memory_remember / memory_update (long-term agent memory)
 //
 // Patterns run in the Rust harness: Rust regex syntax, no look-around.
 // Bump `version` when changing a rule.
@@ -42,6 +43,10 @@ export function harnessGuardrails() {
   return {
     userInput: rules(),
     modelOutput: rules(),
-    toolCalls: [{ tools: ['letters.write_letter'], rules: rules() }],
+    toolCalls: [
+      { tools: ['letters.write_letter'], rules: rules() },
+      // Nothing sensitive may be written into long-term agent memory.
+      { tools: ['memory_remember', 'memory_update'], rules: rules() },
+    ],
   };
 }

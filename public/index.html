@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Letter Studio</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" id="homeLink">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zm2 1.2v.6l6 4.2 6-4.2v-.6zm0 2.6V18h12V9.3l-6 4.2z"/></svg>
+      Letter Studio
+    </a>
+    <span class="model" id="modelBadge"></span>
+  </header>
+
+  <!-- Step 1: intake -->
+  <main id="startView" class="start" hidden>
+    <section class="intro">
+      <h1>Write the right letter for the right country.</h1>
+      <p>Describe your situation. The agent drafts it in the format expected where it will be read, so a leave request for India and a PTO request for the United States each look the way they should. Then edit, ask for changes, sign and download.</p>
+    </section>
+
+    <form id="briefForm" class="card brief" novalidate>
+      <div class="grid2">
+        <label class="field">
+          <span>Country the letter is for <b class="req">*</b></span>
+          <input id="country" name="country" list="countries" placeholder="e.g. India, United States" autocomplete="country-name" required>
+          <datalist id="countries"></datalist>
+        </label>
+        <label class="field">
+          <span>Letter type <b class="req">*</b></span>
+          <select id="letterType" name="letterType" required>
+            <option value="">Choose…</option>
+            <option>Leave request</option>
+            <option>Vacation / annual leave request</option>
+            <option>Sick leave application</option>
+            <option>Work from home request</option>
+            <option>Resignation letter</option>
+            <option>Salary increment request</option>
+            <option>Complaint letter</option>
+            <option>Recommendation letter</option>
+            <option>Cover letter</option>
+            <option>Relieving / experience letter request</option>
+            <option value="__other">Other…</option>
+          </select>
+        </label>
+      </div>
+      <label class="field" id="otherTypeField" hidden>
+        <span>What kind of letter?</span>
+        <input id="otherType" placeholder="e.g. Request for a bonafide certificate">
+      </label>
+
+      <div id="formatHint" class="format-hint" hidden></div>
+
+      <label class="field">
+        <span>Your situation <b class="req">*</b></span>
+        <textarea id="scenario" name="scenario" rows="5" required placeholder="e.g. I need 5 days off from 22–26 December for my sister's wedding in Kochi. My teammate Priya will cover my tickets. I'm a senior analyst in the finance team."></textarea>
+      </label>
+      <p class="privacy-tip">🔒 Bank details, card numbers and ID numbers (SSN, Aadhaar, PAN, passport…) are replaced with placeholders before the AI sees them. You can type the real values into the finished letter yourself.</p>
+
+      <div class="grid2">
+        <label class="field">
+          <span>Your name</span>
+          <input id="senderName" name="senderName" autocomplete="name" placeholder="Full name">
+        </label>
+        <label class="field">
+          <span>Recipient</span>
+          <input id="recipient" name="recipient" placeholder="e.g. Ms. Sarah Lee, HR Manager, Acme Corp">
+        </label>
+      </div>
+      <details class="more">
+        <summary>More details (optional)</summary>
+        <div class="grid2">
+          <label class="field">
+            <span>Your role, organisation, address or ID</span>
+            <input id="senderDetails" placeholder="e.g. Senior Analyst, Finance · Emp ID 10482">
+          </label>
+          <label class="field">
+            <span>Relevant dates</span>
+            <input id="dates" placeholder="e.g. 22–26 December 2026">
+          </label>
+          <label class="field">
+            <span>Language</span>
+            <input id="language" value="English">
+          </label>
+          <label class="field">
+            <span>Tone</span>
+            <select id="tone"><option>Formal</option><option>Polite and warm</option><option>Neutral and concise</option><option>Firm</option></select>
+          </label>
+        </div>
+      </details>
+      <p class="error" id="formError" role="alert" hidden></p>
+      <div class="actions">
+        <button class="primary" type="submit" id="generateBtn">Draft my letter</button>
+      </div>
+    </form>
+
+    <section id="recent" class="recent" hidden>
+      <h2>Recent letters</h2>
+      <ul id="recentList"></ul>
+    </section>
+  </main>
+
+  <!-- Step 2: review, chat, sign, download -->
+  <main id="studioView" class="studio" hidden>
+    <aside class="chat card">
+      <div class="chat-head">
+        <div>
+          <div class="chat-title" id="letterTitle">Letter</div>
+          <div class="chat-sub" id="letterMeta"></div>
+        </div>
+      </div>
+      <ol class="messages" id="messages" aria-live="polite"></ol>
+      <div class="suggestions" id="suggestions">
+        <button type="button">Make it more formal</button>
+        <button type="button">Make it shorter</button>
+        <button type="button">Add hand-over details</button>
+        <button type="button">Fill in today's date</button>
+      </div>
+      <form class="composer" id="chatForm">
+        <textarea id="chatInput" rows="2" placeholder="Ask for changes, e.g. “Address it to my manager Rahul instead”"></textarea>
+        <div class="composer-actions">
+          <span class="hint">Enter to send · Shift+Enter for a new line</span>
+          <button type="button" class="ghost" id="stopBtn" hidden>Stop</button>
+          <button type="submit" class="primary" id="sendBtn">Send</button>
+        </div>
+      </form>
+    </aside>
+
+    <section class="document">
+      <div class="doc-toolbar card">
+        <span class="save-state" id="saveState">Saved</span>
+        <span class="spacer"></span>
+        <button type="button" class="ghost" id="copyBtn">Copy text</button>
+        <button type="button" class="ghost" id="printBtn">Print</button>
+        <button type="button" class="ghost" id="pdfBtn">Download PDF</button>
+        <button type="button" class="primary" id="signBtn">E-sign</button>
+      </div>
+      <div class="sig-banner" id="sigBanner" hidden></div>
+      <div class="paper-wrap">
+        <div class="paper" id="paper" spellcheck="true" aria-label="Letter text, editable"></div>
+        <div class="paper-empty" id="paperEmpty">The agent is drafting your letter…</div>
+      </div>
+      <p class="doc-hint">Click anywhere on the letter to edit it. Your edits are saved and the agent will keep them when you ask for further changes.</p>
+    </section>
+  </main>
+
+  <dialog id="signDialog" class="sign-dialog">
+    <form method="dialog" id="signForm" novalidate>
+      <h2>Sign this letter</h2>
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" class="tab active" data-mode="draw" aria-selected="true">Draw</button>
+        <button type="button" role="tab" class="tab" data-mode="type" aria-selected="false">Type</button>
+      </div>
+      <div class="pad-wrap">
+        <canvas id="sigPad" width="600" height="180" aria-label="Signature pad"></canvas>
+        <button type="button" class="link" id="clearPad">Clear</button>
+      </div>
+      <label class="field" id="typedField" hidden>
+        <span>Type your signature</span>
+        <input id="typedSig" placeholder="Your name">
+      </label>
+      <div class="grid2">
+        <label class="field"><span>Full legal name <b class="req">*</b></span><input id="signName" autocomplete="name"></label>
+        <label class="field"><span>Email (optional, for the record)</span><input id="signEmail" type="email" autocomplete="email"></label>
+      </div>
+      <label class="consent"><input type="checkbox" id="signConsent"> I agree to sign this letter electronically, and that my electronic signature is intended to have the same effect as my handwritten signature.</label>
+      <p class="small">We record your name, the time and a SHA-256 fingerprint of the exact letter text. Editing the letter afterwards removes the signature.</p>
+      <p class="error" id="signError" role="alert" hidden></p>
+      <div class="actions">
+        <button type="button" class="ghost" id="signCancel">Cancel</button>
+        <button type="submit" class="primary" id="signSubmit">Sign letter</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

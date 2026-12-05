@@ -1,0 +1,23 @@
+{
+  "name": "letter-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Region-aware letter generator built on the OpenWorker harness",
+  "type": "module",
+  "main": "server/index.mjs",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server/index.mjs",
+    "dev": "node --watch --env-file-if-exists=.env server/index.mjs",
+    "mock-llm": "node scripts/mock-llm.mjs",
+    "start:mock": "LLM_PROVIDER=mock node server/index.mjs",
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=20.6"
+  },
+  "dependencies": {
+    "@openworkerai/harness-sdk": "0.1.0-beta.6",
+    "express": "5.3.0",
+    "pdf-lib": "1.17.1"
+  }
+}

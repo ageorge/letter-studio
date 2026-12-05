@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "mock-llm", "runtimeExecutable": "node", "runtimeArgs": ["scripts/mock-llm.mjs"], "port": 4599 },
+    { "name": "letter-studio-mock", "runtimeExecutable": "node", "runtimeArgs": ["server/index.mjs"], "env": { "LLM_PROVIDER": "mock", "DATA_DIR": ".data-test" }, "port": 4310 }
+  ]
+}
